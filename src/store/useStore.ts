@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import { ExceptionRecord, ExceptionStatus } from '@/data/mockData';
+import { ExceptionRecord, ExceptionStatus, SupervisionRecord, FollowUpStatus } from '@/data/mockData';
 
 interface MonthData {
-  exceptions: ExceptionRecord[];
+  exceptions: Record<string, ExceptionRecord>;
+  supervisions: Record<string, SupervisionRecord>;
 }
 
 interface AppState {
@@ -15,6 +16,8 @@ interface AppState {
   getExceptionsForMonth: (month: string, baseData: ExceptionRecord[]) => ExceptionRecord[];
   updateExceptionStatus: (month: string, id: string, status: ExceptionStatus, note?: string) => void;
   batchUpdateStatus: (month: string, ids: string[], status: ExceptionStatus) => void;
+  getSupervision: (month: string, doctorId: string) => SupervisionRecord | null;
+  saveSupervision: (month: string, doctorId: string, record: Omit<SupervisionRecord, 'doctorId' | 'month' | 'createdAt' | 'updatedAt'>) => void;
 }
 
 const initialData: Record<string, MonthData> = {};
@@ -29,63 +32,87 @@ export const useAppStore = create<AppState>()(
       setSelectedStore: (store) => set({ selectedStore: store }),
       getExceptionsForMonth: (month, baseData) => {
         const state = get();
-        const stored = state.dataByMonth[month];
-        if (stored) {
-          const storedMap = new Map(stored.exceptions.map(e => [e.id, e]));
-          return baseData.map(e => storedMap.get(e.id) || e);
+        const stored = state.dataByMonth[month]?.exceptions;
+        if (stored && Object.keys(stored).length > 0) {
+          return baseData.map(e => {
+            const s = stored[e.id];
+            if (!s) return e;
+            return {
+              ...e,
+              status: s.status,
+              handleNote: s.handleNote,
+              handleTime: s.handleTime,
+            };
+          });
         }
         return baseData;
       },
       updateExceptionStatus: (month, id, status, note) =>
         set((state) => {
-          const monthData = state.dataByMonth[month] || { exceptions: [] };
-          const existing = monthData.exceptions.find(e => e.id === id);
-          let updatedExceptions: ExceptionRecord[];
-          if (existing) {
-            updatedExceptions = monthData.exceptions.map(e =>
-              e.id === id
-                ? { ...e, status, handleNote: note || e.handleNote, handleTime: new Date().toLocaleString('zh-CN') }
-                : e
-            );
-          } else {
-            updatedExceptions = [
-              ...monthData.exceptions,
-              {
-                id,
-                status,
-                handleNote: note,
-                handleTime: new Date().toLocaleString('zh-CN'),
-              } as ExceptionRecord,
-            ];
-          }
+          const monthData = state.dataByMonth[month] || { exceptions: {}, supervisions: {} };
+          const now = new Date().toLocaleString('zh-CN');
+          const existing = monthData.exceptions[id];
+          const updated = existing
+            ? { ...existing, status, handleNote: note ?? existing.handleNote, handleTime: now }
+            : { id, status, handleNote: note, handleTime: now } as ExceptionRecord;
           return {
             dataByMonth: {
               ...state.dataByMonth,
-              [month]: { exceptions: updatedExceptions },
+              [month]: {
+                ...monthData,
+                exceptions: { ...monthData.exceptions, [id]: updated },
+              },
             },
           };
         }),
       batchUpdateStatus: (month, ids, status) =>
         set((state) => {
-          const monthData = state.dataByMonth[month] || { exceptions: [] };
-          const existingIds = new Set(monthData.exceptions.map(e => e.id));
-          const handleTime = new Date().toLocaleString('zh-CN');
-          const updatedExceptions = monthData.exceptions.map(e =>
-            ids.includes(e.id) ? { ...e, status, handleTime } : e
-          );
-          const newExceptions = ids
-            .filter(id => !existingIds.has(id))
-            .map(id => ({ id, status, handleTime } as ExceptionRecord));
+          const monthData = state.dataByMonth[month] || { exceptions: {}, supervisions: {} };
+          const now = new Date().toLocaleString('zh-CN');
+          const updatedExceptions = { ...monthData.exceptions };
+          ids.forEach(id => {
+            const existing = updatedExceptions[id];
+            updatedExceptions[id] = existing
+              ? { ...existing, status, handleTime: now }
+              : { id, status, handleTime: now } as ExceptionRecord;
+          });
           return {
             dataByMonth: {
               ...state.dataByMonth,
-              [month]: { exceptions: [...updatedExceptions, ...newExceptions] },
+              [month]: { ...monthData, exceptions: updatedExceptions },
+            },
+          };
+        }),
+      getSupervision: (month, doctorId) => {
+        const state = get();
+        const key = `${doctorId}`;
+        return state.dataByMonth[month]?.supervisions?.[key] ?? null;
+      },
+      saveSupervision: (month, doctorId, record) =>
+        set((state) => {
+          const monthData = state.dataByMonth[month] || { exceptions: {}, supervisions: {} };
+          const now = new Date().toLocaleString('zh-CN');
+          const existing = monthData.supervisions?.[doctorId];
+          const updated: SupervisionRecord = {
+            doctorId,
+            month,
+            ...record,
+            createdAt: existing?.createdAt ?? now,
+            updatedAt: now,
+          };
+          return {
+            dataByMonth: {
+              ...state.dataByMonth,
+              [month]: {
+                ...monthData,
+                supervisions: { ...monthData.supervisions, [doctorId]: updated },
+              },
             },
           };
         }),
     }),
     {
-      name: 'dental-board-storage',
+      name: 'dental-board-storage-v2',
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         selectedMonth: state.selectedMonth,

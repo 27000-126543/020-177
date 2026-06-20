@@ -1,31 +1,16 @@
 import { useState, useMemo } from 'react';
 import {
-  AlertTriangle,
-  CheckCircle,
-  XCircle,
-  Clock,
-  Edit3,
-  CheckSquare,
-  Filter,
-  ChevronDown,
-  MessageSquare,
-  Calendar,
-  User,
-  MapPin,
-  Stethoscope,
-  AlertOctagon,
-  Hash,
+  AlertTriangle, CheckCircle, XCircle, Clock, Edit3, CheckSquare,
+  Filter, ChevronDown, MessageSquare, Calendar, User, MapPin,
+  Stethoscope, AlertOctagon, Hash, ChevronRight, Eye,
 } from 'lucide-react';
 import KpiCard from '@/components/common/KpiCard';
 import StatusTag from '@/components/common/StatusTag';
 import PieChart from '@/components/charts/PieChart';
 import {
-  generateExceptionDataByMonth,
-  exceptionTypeMap,
-  exceptionStatusMap,
-  ExceptionType,
-  ExceptionStatus,
-  ExceptionRecord,
+  generateExceptionDataByMonth, generateCaseDetailsByMonth,
+  exceptionTypeMap, exceptionStatusMap,
+  ExceptionType, ExceptionStatus, ExceptionRecord, CaseDetail,
 } from '@/data/mockData';
 import { useAppStore } from '@/store/useStore';
 
@@ -46,48 +31,38 @@ const statusFilters: { value: ExceptionStatus | 'all'; label: string }[] = [
 ];
 
 export default function ExceptionList() {
-  const {
-    selectedStore,
-    selectedMonth,
-    getExceptionsForMonth,
-    updateExceptionStatus,
-    batchUpdateStatus,
-  } = useAppStore();
+  const { selectedStore, selectedMonth, getExceptionsForMonth, updateExceptionStatus, batchUpdateStatus } = useAppStore();
   const [typeFilter, setTypeFilter] = useState<ExceptionType | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<ExceptionStatus | 'all'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editNote, setEditNote] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const baseExceptions = useMemo(
-    () => generateExceptionDataByMonth(selectedMonth),
-    [selectedMonth]
-  );
+  const baseExceptions = useMemo(() => generateExceptionDataByMonth(selectedMonth), [selectedMonth]);
+  const exceptions = useMemo(() => getExceptionsForMonth(selectedMonth, baseExceptions), [selectedMonth, baseExceptions, getExceptionsForMonth]);
+  const allCases = useMemo(() => generateCaseDetailsByMonth(selectedMonth), [selectedMonth]);
 
-  const exceptions = useMemo(
-    () => getExceptionsForMonth(selectedMonth, baseExceptions),
-    [selectedMonth, baseExceptions, getExceptionsForMonth]
-  );
+  const caseMap = useMemo(() => {
+    const map = new Map<string, CaseDetail[]>();
+    allCases.forEach(c => {
+      const key = `${c.childId}_${c.doctorName}_${c.registerDate}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(c);
+    });
+    return map;
+  }, [allCases]);
 
   const displayData = useMemo(() => {
     let data = exceptions;
-    if (selectedStore !== '全部门店') {
-      data = data.filter(e => e.storeName === selectedStore);
-    }
-    if (typeFilter !== 'all') {
-      data = data.filter(e => e.exceptionType === typeFilter);
-    }
-    if (statusFilter !== 'all') {
-      data = data.filter(e => e.status === statusFilter);
-    }
+    if (selectedStore !== '全部门店') data = data.filter(e => e.storeName === selectedStore);
+    if (typeFilter !== 'all') data = data.filter(e => e.exceptionType === typeFilter);
+    if (statusFilter !== 'all') data = data.filter(e => e.status === statusFilter);
     return data;
   }, [exceptions, selectedStore, typeFilter, statusFilter]);
 
   const stats = useMemo(() => {
-    const filtered = selectedStore === '全部门店' 
-      ? exceptions 
-      : exceptions.filter(e => e.storeName === selectedStore);
-    
+    const filtered = selectedStore === '全部门店' ? exceptions : exceptions.filter(e => e.storeName === selectedStore);
     return {
       total: filtered.length,
       pending: filtered.filter(e => e.status === 'pending').length,
@@ -108,20 +83,17 @@ export default function ExceptionList() {
     { name: '复查超期', value: stats.overdue, color: '#5856D6' },
   ];
 
+  const getRelatedCases = (record: ExceptionRecord): CaseDetail[] => {
+    const cases = allCases.filter(c => c.childId === record.childId && c.doctorName === record.doctorName);
+    return cases.length > 0 ? cases : [];
+  };
+
   const handleSelectAll = () => {
-    if (selectedIds.length === displayData.length) {
-      setSelectedIds([]);
-    } else {
-      setSelectedIds(displayData.map(e => e.id));
-    }
+    if (selectedIds.length === displayData.length) { setSelectedIds([]); } else { setSelectedIds(displayData.map(e => e.id)); }
   };
 
   const handleSelect = (id: string) => {
-    if (selectedIds.includes(id)) {
-      setSelectedIds(selectedIds.filter(i => i !== id));
-    } else {
-      setSelectedIds([...selectedIds, id]);
-    }
+    if (selectedIds.includes(id)) { setSelectedIds(selectedIds.filter(i => i !== id)); } else { setSelectedIds([...selectedIds, id]); }
   };
 
   const handleStatusChange = (id: string, status: ExceptionStatus) => {
@@ -131,10 +103,7 @@ export default function ExceptionList() {
   };
 
   const handleBatchStatusChange = (status: ExceptionStatus) => {
-    if (selectedIds.length > 0) {
-      batchUpdateStatus(selectedMonth, selectedIds, status);
-      setSelectedIds([]);
-    }
+    if (selectedIds.length > 0) { batchUpdateStatus(selectedMonth, selectedIds, status); setSelectedIds([]); }
   };
 
   const startEditing = (record: ExceptionRecord) => {
@@ -145,63 +114,18 @@ export default function ExceptionList() {
   return (
     <div className="p-6 space-y-6 animate-fade-in">
       <div className="grid grid-cols-5 gap-5">
-        <KpiCard
-          title="异常总数"
-          value={stats.total}
-          unit="项"
-          icon={AlertTriangle}
-          trend={-12.5}
-          trendLabel="较上月"
-          gradientFrom="from-danger-500"
-          gradientTo="to-danger-700"
-          delay={0}
-        />
-        <KpiCard
-          title="待处理"
-          value={stats.pending}
-          unit="项"
-          icon={Clock}
-          gradientFrom="from-warning-500"
-          gradientTo="to-warning-700"
-          delay={100}
-        />
-        <KpiCard
-          title="已核实"
-          value={stats.verified}
-          unit="项"
-          icon={CheckCircle}
-          gradientFrom="from-success-500"
-          gradientTo="to-success-700"
-          delay={200}
-        />
-        <KpiCard
-          title="需补录"
-          value={stats.needSupplement}
-          unit="项"
-          icon={Edit3}
-          gradientFrom="from-primary-500"
-          gradientTo="to-primary-700"
-          delay={300}
-        />
-        <KpiCard
-          title="已作废"
-          value={stats.cancelled}
-          unit="项"
-          icon={XCircle}
-          gradientFrom="from-gray-500"
-          gradientTo="to-gray-700"
-          delay={400}
-        />
+        <KpiCard title="异常总数" value={stats.total} unit="项" icon={AlertTriangle} trend={-12.5} trendLabel="较上月" gradientFrom="from-danger-500" gradientTo="to-danger-700" delay={0} />
+        <KpiCard title="待处理" value={stats.pending} unit="项" icon={Clock} gradientFrom="from-warning-500" gradientTo="to-warning-700" delay={100} />
+        <KpiCard title="已核实" value={stats.verified} unit="项" icon={CheckCircle} gradientFrom="from-success-500" gradientTo="to-success-700" delay={200} />
+        <KpiCard title="需补录" value={stats.needSupplement} unit="项" icon={Edit3} gradientFrom="from-primary-500" gradientTo="to-primary-700" delay={300} />
+        <KpiCard title="已作废" value={stats.cancelled} unit="项" icon={XCircle} gradientFrom="from-gray-500" gradientTo="to-gray-700" delay={400} />
       </div>
 
       <div className="grid grid-cols-3 gap-5">
         <div className="col-span-2 space-y-5">
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4">
             <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <Filter className="w-4 h-4 text-gray-400" />
-                <span className="text-sm font-medium text-gray-700">异常类型</span>
-              </div>
+              <div className="flex items-center gap-2"><Filter className="w-4 h-4 text-gray-400" /><span className="text-sm font-medium text-gray-700">异常类型</span></div>
               <span className="text-xs text-gray-500">{selectedMonth.replace('-', '年')}月数据</span>
             </div>
             <div className="flex gap-2 flex-wrap">
@@ -210,25 +134,9 @@ export default function ExceptionList() {
                 const isActive = typeFilter === filter.value;
                 const count = filter.value === 'all' ? stats.total : stats[filter.value as keyof typeof stats];
                 return (
-                  <button
-                    key={filter.value}
-                    onClick={() => setTypeFilter(filter.value)}
-                    className={`
-                      flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all
-                      ${isActive
-                        ? 'bg-primary-500 text-white shadow-md shadow-primary-500/30'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }
-                    `}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {filter.label}
-                    <span className={`
-                      px-1.5 py-0.5 rounded text-xs font-semibold
-                      ${isActive ? 'bg-white/20 text-white' : 'bg-white text-gray-500'}
-                    `}>
-                      {count}
-                    </span>
+                  <button key={filter.value} onClick={() => setTypeFilter(filter.value)} className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all ${isActive ? 'bg-primary-500 text-white shadow-md shadow-primary-500/30' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+                    <Icon className="w-4 h-4" />{filter.label}
+                    <span className={`px-1.5 py-0.5 rounded text-xs font-semibold ${isActive ? 'bg-white/20 text-white' : 'bg-white text-gray-500'}`}>{count}</span>
                   </button>
                 );
               })}
@@ -243,36 +151,16 @@ export default function ExceptionList() {
               </div>
               <div className="flex items-center gap-3">
                 <div className="relative">
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value as ExceptionStatus | 'all')}
-                    className="appearance-none text-sm border border-gray-200 rounded-lg px-4 py-2 pr-10 bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
-                  >
-                    {statusFilters.map((f) => (
-                      <option key={f.value} value={f.value}>
-                        {f.label}
-                      </option>
-                    ))}
+                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as ExceptionStatus | 'all')} className="appearance-none text-sm border border-gray-200 rounded-lg px-4 py-2 pr-10 bg-white text-gray-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all">
+                    {statusFilters.map((f) => (<option key={f.value} value={f.value}>{f.label}</option>))}
                   </select>
                   <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
                 {selectedIds.length > 0 && (
                   <div className="flex items-center gap-2 pl-3 border-l border-gray-200">
                     <span className="text-sm text-gray-500">已选 {selectedIds.length} 项</span>
-                    <button
-                      onClick={() => handleBatchStatusChange('verified')}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-success-600 bg-success-50 hover:bg-success-100 rounded-lg transition-colors"
-                    >
-                      <CheckCircle className="w-3.5 h-3.5" />
-                      批量核实
-                    </button>
-                    <button
-                      onClick={() => handleBatchStatusChange('needSupplement')}
-                      className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      批量补录
-                    </button>
+                    <button onClick={() => handleBatchStatusChange('verified')} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-success-600 bg-success-50 hover:bg-success-100 rounded-lg transition-colors"><CheckCircle className="w-3.5 h-3.5" />批量核实</button>
+                    <button onClick={() => handleBatchStatusChange('needSupplement')} className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded-lg transition-colors"><Edit3 className="w-3.5 h-3.5" />批量补录</button>
                   </div>
                 )}
               </div>
@@ -282,164 +170,113 @@ export default function ExceptionList() {
               <table className="w-full">
                 <thead className="bg-gray-50 sticky top-0 z-10">
                   <tr>
-                    <th className="px-4 py-3 w-12">
-                      <button onClick={handleSelectAll}>
-                        <CheckSquare
-                          className={`w-5 h-5 ${
-                            selectedIds.length === displayData.length && displayData.length > 0
-                              ? 'text-primary-500 fill-primary-500'
-                              : 'text-gray-300'
-                          }`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      儿童信息
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      门店/医生
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      异常类型
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      登记日期
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      状态
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      操作
-                    </th>
+                    <th className="px-4 py-3 w-12"><button onClick={handleSelectAll}><CheckSquare className={`w-5 h-5 ${selectedIds.length === displayData.length && displayData.length > 0 ? 'text-primary-500 fill-primary-500' : 'text-gray-300'}`} /></button></th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">儿童信息</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">门店/医生</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">异常类型</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">登记日期</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">状态</th>
+                    <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {displayData.map((record) => (
-                    <tr
-                      key={record.id}
-                      className={`hover:bg-gray-50 transition-colors ${
-                        selectedIds.includes(record.id) ? 'bg-primary-50' : ''
-                      }`}
-                    >
-                      <td className="px-4 py-4">
-                        <button onClick={() => handleSelect(record.id)}>
-                          <CheckSquare
-                            className={`w-5 h-5 ${
-                              selectedIds.includes(record.id)
-                                ? 'text-primary-500 fill-primary-500'
-                                : 'text-gray-300 hover:text-gray-400'
-                            }`}
-                          />
-                        </button>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center">
-                            <User className="w-4 h-4 text-gray-500" />
-                          </div>
-                          <div>
-                            <div className="font-medium text-gray-900">{record.childName}</div>
-                            <div className="text-xs text-gray-500">{record.childId}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-sm text-gray-700">
-                            <MapPin className="w-3.5 h-3.5 text-gray-400" />
-                            {record.storeName}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                            <Stethoscope className="w-3.5 h-3.5 text-gray-400" />
-                            {record.doctorName}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="space-y-1">
-                          <StatusTag type="exception" value={record.exceptionType} />
-                          <p className="text-xs text-gray-500 max-w-[200px] truncate">
-                            {record.exceptionDesc}
-                          </p>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="text-sm text-gray-700">{record.registerDate}</div>
-                      </td>
-                      <td className="px-4 py-4">
-                        <div className="space-y-1">
-                          <StatusTag type="status" value={record.status} />
-                          {record.handleTime && (
-                            <p className="text-xs text-gray-400">{record.handleTime}</p>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-4">
-                        {editingId === record.id ? (
-                          <div className="space-y-2 w-48">
-                            <input
-                              type="text"
-                              value={editNote}
-                              onChange={(e) => setEditNote(e.target.value)}
-                              placeholder="输入处理备注..."
-                              className="w-full text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
-                              autoFocus
-                            />
-                            <div className="flex gap-1">
-                              <button
-                                onClick={() => handleStatusChange(record.id, 'verified')}
-                                className="flex-1 px-2 py-1 text-xs font-medium text-success-600 bg-success-50 hover:bg-success-100 rounded transition-colors"
-                              >
-                                核实
+                  {displayData.map((record) => {
+                    const relatedCases = getRelatedCases(record);
+                    const isExpanded = expandedId === record.id;
+                    return (
+                      <>
+                        <tr key={record.id} className={`hover:bg-gray-50 transition-colors ${selectedIds.includes(record.id) ? 'bg-primary-50' : ''}`}>
+                          <td className="px-4 py-4">
+                            <button onClick={() => handleSelect(record.id)}><CheckSquare className={`w-5 h-5 ${selectedIds.includes(record.id) ? 'text-primary-500 fill-primary-500' : 'text-gray-300 hover:text-gray-400'}`} /></button>
+                          </td>
+                          <td className="px-4 py-4">
+                            <div className="flex items-center gap-3">
+                              <button onClick={() => setExpandedId(isExpanded ? null : record.id)} className="p-0.5 hover:bg-gray-100 rounded transition-colors">
+                                <ChevronRight className={`w-4 h-4 text-gray-400 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
                               </button>
-                              <button
-                                onClick={() => handleStatusChange(record.id, 'needSupplement')}
-                                className="flex-1 px-2 py-1 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded transition-colors"
-                              >
-                                补录
-                              </button>
-                              <button
-                                onClick={() => handleStatusChange(record.id, 'cancelled')}
-                                className="flex-1 px-2 py-1 text-xs font-medium text-danger-600 bg-danger-50 hover:bg-danger-100 rounded transition-colors"
-                              >
-                                作废
-                              </button>
-                              <button
-                                onClick={() => { setEditingId(null); setEditNote(''); }}
-                                className="px-2 py-1 text-xs font-medium text-gray-500 bg-gray-100 hover:bg-gray-200 rounded transition-colors"
-                              >
-                                取消
-                              </button>
+                              <div className="w-9 h-9 bg-gradient-to-br from-gray-100 to-gray-200 rounded-full flex items-center justify-center"><User className="w-4 h-4 text-gray-500" /></div>
+                              <div><div className="font-medium text-gray-900">{record.childName}</div><div className="text-xs text-gray-500">{record.childId}</div></div>
                             </div>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1">
-                            <button
-                              onClick={() => startEditing(record)}
-                              className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
-                              title="处理"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            {record.handleNote && (
-                              <div className="group relative">
-                                <MessageSquare className="w-4 h-4 text-gray-400" />
-                                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-3 py-2 bg-gray-900 text-white text-xs rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">
-                                  {record.handleNote}
+                          </td>
+                          <td className="px-4 py-4">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5 text-sm text-gray-700"><MapPin className="w-3.5 h-3.5 text-gray-400" />{record.storeName}</div>
+                              <div className="flex items-center gap-1.5 text-xs text-gray-500"><Stethoscope className="w-3.5 h-3.5 text-gray-400" />{record.doctorName}</div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-4">
+                            <div className="space-y-1">
+                              <StatusTag type="exception" value={record.exceptionType} />
+                              <p className="text-xs text-gray-500 max-w-[200px] truncate">{record.exceptionDesc}</p>
+                            </div>
+                          </td>
+                          <td className="px-4 py-4"><div className="text-sm text-gray-700">{record.registerDate}</div></td>
+                          <td className="px-4 py-4">
+                            <div className="space-y-1">
+                              <StatusTag type="status" value={record.status} />
+                              {record.handleTime && <p className="text-xs text-gray-400">{record.handleTime}</p>}
+                              {record.handleNote && <p className="text-xs text-gray-500 truncate max-w-[120px]" title={record.handleNote}>{record.handleNote}</p>}
+                            </div>
+                          </td>
+                          <td className="px-4 py-4">
+                            {editingId === record.id ? (
+                              <div className="space-y-2 w-48">
+                                <input type="text" value={editNote} onChange={(e) => setEditNote(e.target.value)} placeholder="输入处理备注..." className="w-full text-sm border border-gray-200 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500" autoFocus />
+                                <div className="flex gap-1">
+                                  <button onClick={() => handleStatusChange(record.id, 'verified')} className="flex-1 px-2 py-1 text-xs font-medium text-success-600 bg-success-50 hover:bg-success-100 rounded transition-colors">核实</button>
+                                  <button onClick={() => handleStatusChange(record.id, 'needSupplement')} className="flex-1 px-2 py-1 text-xs font-medium text-primary-600 bg-primary-50 hover:bg-primary-100 rounded transition-colors">补录</button>
+                                  <button onClick={() => handleStatusChange(record.id, 'cancelled')} className="flex-1 px-2 py-1 text-xs font-medium text-danger-600 bg-danger-50 hover:bg-danger-100 rounded transition-colors">作废</button>
+                                  <button onClick={() => { setEditingId(null); setEditNote(''); }} className="px-2 py-1 text-xs font-medium text-gray-500 bg-gray-100 hover:bg-gray-200 rounded transition-colors">取消</button>
                                 </div>
                               </div>
+                            ) : (
+                              <div className="flex items-center gap-1">
+                                <button onClick={() => startEditing(record)} className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="处理"><Edit3 className="w-4 h-4" /></button>
+                                {record.handleNote && (
+                                  <div className="group relative">
+                                    <MessageSquare className="w-4 h-4 text-gray-400" />
+                                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-3 py-2 bg-gray-900 text-white text-xs rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none z-10">{record.handleNote}</div>
+                                  </div>
+                                )}
+                              </div>
                             )}
-                          </div>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr key={`${record.id}-detail`} className="bg-gray-50/80">
+                            <td colSpan={7} className="px-6 py-4">
+                              <div className="ml-8">
+                                <div className="flex items-center gap-2 mb-3">
+                                  <Eye className="w-4 h-4 text-primary-500" />
+                                  <span className="text-sm font-semibold text-gray-800">关联病例详情</span>
+                                  <span className="text-xs text-gray-500">（共 {relatedCases.length} 条登记记录）</span>
+                                </div>
+                                {relatedCases.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {relatedCases.map((c, idx) => (
+                                      <div key={idx} className="bg-white rounded-xl border border-gray-200 p-4">
+                                        <div className="grid grid-cols-4 gap-4 text-sm">
+                                          <div><span className="text-gray-500">登记日期：</span><span className="font-medium text-gray-900">{c.registerDate}</span></div>
+                                          <div><span className="text-gray-500">封闭牙位：</span>{c.teeth.length > 0 ? <span className="flex flex-wrap gap-1 mt-0.5">{c.teeth.map(t => <span key={t} className="px-2 py-0.5 bg-primary-50 text-primary-700 text-xs rounded-md font-medium">{t}</span>)}</span> : <span className="text-danger-600 font-semibold">空（需补录）</span>}</div>
+                                          <div><span className="text-gray-500">材料批号：</span>{c.materialBatch ? <span className="font-medium text-gray-900">{c.materialBatch}</span> : <span className="text-danger-600 font-medium">未填写</span>}</div>
+                                          <div><span className="text-gray-500">复查建议：</span>{c.revisitAdvice ? <span className="font-medium text-gray-900">{c.revisitAdvice}</span> : <span className="text-warning-600 font-medium">缺失</span>}</div>
+                                        </div>
+                                        {c.revisitDate && <div className="mt-2 text-xs text-gray-500">复查日期：{c.revisitDate} · 家长确认：{c.parentConfirmed ? '✓ 已确认' : '✗ 未确认'}</div>}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="bg-white rounded-xl border border-gray-200 p-4 text-sm text-gray-500">暂无关联病例数据</div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                      </>
+                    );
+                  })}
                   {displayData.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-gray-400">
-                        暂无符合条件的异常记录
-                      </td>
-                    </tr>
+                    <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-400">暂无符合条件的异常记录</td></tr>
                   )}
                 </tbody>
               </table>
@@ -449,46 +286,13 @@ export default function ExceptionList() {
 
         <div className="space-y-5">
           <PieChart data={typeDistribution} title="异常类型分布" />
-          
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
             <h3 className="text-base font-semibold text-gray-900 mb-4">异常判定规则</h3>
             <div className="space-y-3">
-              <div className="flex items-start gap-3 p-3 bg-orange-50 rounded-xl">
-                <div className="w-6 h-6 bg-orange-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <Hash className="w-3.5 h-3.5 text-orange-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-900">重复登记</p>
-                  <p className="text-xs text-gray-500">同一儿童ID在同一月份内登记次数大于1次</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 p-3 bg-red-50 rounded-xl">
-                <div className="w-6 h-6 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <XCircle className="w-3.5 h-3.5 text-red-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-900">牙位为空</p>
-                  <p className="text-xs text-gray-500">登记记录中封闭牙位数组为空或长度为0</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 p-3 bg-yellow-50 rounded-xl">
-                <div className="w-6 h-6 bg-yellow-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <Calendar className="w-3.5 h-3.5 text-yellow-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-900">无回访日期</p>
-                  <p className="text-xs text-gray-500">登记已完成但未生成回访日期</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3 p-3 bg-purple-50 rounded-xl">
-                <div className="w-6 h-6 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <Clock className="w-3.5 h-3.5 text-purple-600" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-900">复查超期</p>
-                  <p className="text-xs text-gray-500">当前日期超过回访日期7天且未完成回访</p>
-                </div>
-              </div>
+              <div className="flex items-start gap-3 p-3 bg-orange-50 rounded-xl"><div className="w-6 h-6 bg-orange-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"><Hash className="w-3.5 h-3.5 text-orange-600" /></div><div><p className="text-sm font-medium text-gray-900">重复登记</p><p className="text-xs text-gray-500">同一儿童ID在同一月份内登记次数大于1次</p></div></div>
+              <div className="flex items-start gap-3 p-3 bg-red-50 rounded-xl"><div className="w-6 h-6 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"><XCircle className="w-3.5 h-3.5 text-red-600" /></div><div><p className="text-sm font-medium text-gray-900">牙位为空</p><p className="text-xs text-gray-500">登记记录中封闭牙位为空，需补录具体牙位信息。点击行首箭头可查看关联病例详情</p></div></div>
+              <div className="flex items-start gap-3 p-3 bg-yellow-50 rounded-xl"><div className="w-6 h-6 bg-yellow-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"><Calendar className="w-3.5 h-3.5 text-yellow-600" /></div><div><p className="text-sm font-medium text-gray-900">无回访日期</p><p className="text-xs text-gray-500">登记已完成但未生成回访日期</p></div></div>
+              <div className="flex items-start gap-3 p-3 bg-purple-50 rounded-xl"><div className="w-6 h-6 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5"><Clock className="w-3.5 h-3.5 text-purple-600" /></div><div><p className="text-sm font-medium text-gray-900">复查超期</p><p className="text-xs text-gray-500">当前日期超过回访日期7天且未完成回访</p></div></div>
             </div>
           </div>
         </div>

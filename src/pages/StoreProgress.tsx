@@ -189,7 +189,10 @@ export default function StoreProgress() {
                             <div className="w-8 h-8 bg-gradient-to-br from-gray-100 to-gray-200 rounded-lg flex items-center justify-center text-sm font-semibold text-gray-600">
                               {index + 1}
                             </div>
-                            <span className="font-medium text-gray-900">{store.name}</span>
+                            <div>
+                              <span className="font-medium text-gray-900">{store.name}</span>
+                              <div className="text-xs text-gray-400">{store.region} · {store.regionManager}</div>
+                            </div>
                           </div>
                         </td>
                         <td className="px-5 py-4 text-right">

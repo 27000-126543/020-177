@@ -1,6 +1,8 @@
 export interface StoreData {
   id: string;
   name: string;
+  region: string;
+  regionManager: string;
   registeredCount: number;
   completedTeeth: number;
   revisitRate: number;
@@ -8,6 +10,19 @@ export interface StoreData {
   targetCount: number;
   avgTeethPerChild: number;
 }
+
+export interface SupervisionRecord {
+  doctorId: string;
+  month: string;
+  suggestion: string;
+  plannedReviewDate: string;
+  followUpStatus: 'pending' | 'inProgress' | 'completed';
+  followUpNote: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type FollowUpStatus = SupervisionRecord['followUpStatus'];
 
 export interface CaseDetail {
   id: string;
@@ -63,10 +78,18 @@ export interface MonthlyTrend {
   confirmRate: number;
 }
 
-const STORE_NAMES = [
-  '北京朝阳门诊', '上海浦东门诊', '广州天河门诊', '深圳南山门诊',
-  '杭州西湖门诊', '成都锦江门诊', '武汉江汉门诊', '南京鼓楼门诊'
+const STORE_CONFIGS = [
+  { name: '北京朝阳门诊', region: '华北区', manager: '王建国' },
+  { name: '上海浦东门诊', region: '华东区', manager: '李文华' },
+  { name: '广州天河门诊', region: '华南区', manager: '张伟强' },
+  { name: '深圳南山门诊', region: '华南区', manager: '张伟强' },
+  { name: '杭州西湖门诊', region: '华东区', manager: '李文华' },
+  { name: '成都锦江门诊', region: '西南区', manager: '陈明远' },
+  { name: '武汉江汉门诊', region: '华中区', manager: '刘志刚' },
+  { name: '南京鼓楼门诊', region: '华东区', manager: '李文华' },
 ];
+
+const STORE_NAMES = STORE_CONFIGS.map(s => s.name);
 
 const DOCTOR_NAMES = [
   { name: '张医生', store: '北京朝阳门诊' },
@@ -107,7 +130,7 @@ export function generateStoreDataByMonth(month: string): StoreData[] {
   const rand = seededRandom(monthToSeed(month));
   const monthFactor = 0.7 + rand() * 0.5;
   
-  return STORE_NAMES.map((name, i) => {
+  return STORE_CONFIGS.map((cfg, i) => {
     const baseRegistered = 60 + i * 15 + Math.floor(rand() * 50);
     const registeredCount = Math.floor(baseRegistered * monthFactor);
     const avgTeeth = 3.8 + rand() * 0.6;
@@ -118,7 +141,9 @@ export function generateStoreDataByMonth(month: string): StoreData[] {
     
     return {
       id: `s${i + 1}`,
-      name,
+      name: cfg.name,
+      region: cfg.region,
+      regionManager: cfg.manager,
       registeredCount,
       completedTeeth,
       revisitRate: Math.round(revisitRate * 10) / 10,
@@ -140,11 +165,14 @@ export function generateCaseDetailsByMonth(month: string): CaseDetail[] {
     for (let i = 0; i < caseCount; i++) {
       const childIdx = Math.floor(rand() * CHILD_NAMES.length);
       const day = Math.floor(rand() * 28) + 1;
-      const teethCount = 2 + Math.floor(rand() * 5);
+      const forceEmptyTeeth = rand() < 0.08;
+      const teethCount = forceEmptyTeeth ? 0 : (2 + Math.floor(rand() * 5));
       const teeth: string[] = [];
-      for (let j = 0; j < teethCount; j++) {
-        const t = TEETH[Math.floor(rand() * TEETH.length)];
-        if (!teeth.includes(t)) teeth.push(t);
+      if (!forceEmptyTeeth) {
+        for (let j = 0; j < teethCount; j++) {
+          const t = TEETH[Math.floor(rand() * TEETH.length)];
+          if (!teeth.includes(t)) teeth.push(t);
+        }
       }
       const hasMaterialBatch = rand() > 0.2;
       const hasCompleteAdvice = rand() > 0.25;
@@ -251,7 +279,7 @@ export function generateExceptionDataByMonth(month: string): ExceptionRecord[] {
   });
   
   cases.forEach(c => {
-    if (c.teeth.length === 0 && rand() > 0.3) {
+    if (c.teeth.length === 0) {
       exceptions.push({
         id: `exc-${month}-${String(excId++).padStart(3, '0')}`,
         childName: c.childName,
@@ -259,7 +287,7 @@ export function generateExceptionDataByMonth(month: string): ExceptionRecord[] {
         storeName: c.storeName,
         doctorName: c.doctorName,
         exceptionType: 'emptyTooth',
-        exceptionDesc: '封闭牙位为空',
+        exceptionDesc: '封闭牙位为空，需补录牙位信息',
         registerDate: c.registerDate,
         status: 'pending',
       });
@@ -350,3 +378,28 @@ export const riskLevelMap: Record<'low' | 'medium' | 'high', { label: string; co
   medium: { label: '中风险', color: 'text-warning-600', bgColor: 'bg-warning-50 border-warning-200' },
   high: { label: '高风险', color: 'text-danger-600', bgColor: 'bg-danger-50 border-danger-200' },
 };
+
+export const followUpStatusMap: Record<FollowUpStatus, { label: string; color: string; bgColor: string }> = {
+  pending: { label: '待跟进', color: 'text-gray-600', bgColor: 'bg-gray-50 border-gray-200' },
+  inProgress: { label: '跟进中', color: 'text-primary-600', bgColor: 'bg-primary-50 border-primary-200' },
+  completed: { label: '已完成', color: 'text-success-600', bgColor: 'bg-success-50 border-success-200' },
+};
+
+export function getRegionInfo(storeName: string): { region: string; manager: string } {
+  const cfg = STORE_CONFIGS.find(s => s.name === storeName);
+  return cfg ? { region: cfg.region, manager: cfg.manager } : { region: '未知', manager: '未知' };
+}
+
+export function getRegionOptions(): string[] {
+  const regions = [...new Set(STORE_CONFIGS.map(s => s.region))];
+  return ['全部区域', ...regions];
+}
+
+export function getRegionStoreMap(): Record<string, string[]> {
+  const map: Record<string, string[]> = {};
+  STORE_CONFIGS.forEach(s => {
+    if (!map[s.region]) map[s.region] = [];
+    map[s.region].push(s.name);
+  });
+  return map;
+}

@@ -1,11 +1,10 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import {
   AlertTriangle,
   CheckCircle,
   XCircle,
   Clock,
   Edit3,
-  Trash2,
   CheckSquare,
   Filter,
   ChevronDown,
@@ -21,14 +20,14 @@ import KpiCard from '@/components/common/KpiCard';
 import StatusTag from '@/components/common/StatusTag';
 import PieChart from '@/components/charts/PieChart';
 import {
-  exceptionData,
+  generateExceptionDataByMonth,
   exceptionTypeMap,
   exceptionStatusMap,
   ExceptionType,
   ExceptionStatus,
   ExceptionRecord,
 } from '@/data/mockData';
-import { useAppStore, initializeExceptions } from '@/store/useStore';
+import { useAppStore } from '@/store/useStore';
 
 const typeFilters: { value: ExceptionType | 'all'; label: string; icon: typeof AlertTriangle }[] = [
   { value: 'all', label: '全部异常', icon: AlertOctagon },
@@ -47,21 +46,31 @@ const statusFilters: { value: ExceptionStatus | 'all'; label: string }[] = [
 ];
 
 export default function ExceptionList() {
-  const { selectedStore, exceptions, updateExceptionStatus, batchUpdateStatus } = useAppStore();
+  const {
+    selectedStore,
+    selectedMonth,
+    getExceptionsForMonth,
+    updateExceptionStatus,
+    batchUpdateStatus,
+  } = useAppStore();
   const [typeFilter, setTypeFilter] = useState<ExceptionType | 'all'>('all');
   const [statusFilter, setStatusFilter] = useState<ExceptionStatus | 'all'>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editNote, setEditNote] = useState('');
 
-  useEffect(() => {
-    if (exceptions.length === 0) {
-      initializeExceptions(exceptionData);
-    }
-  }, [exceptions.length]);
+  const baseExceptions = useMemo(
+    () => generateExceptionDataByMonth(selectedMonth),
+    [selectedMonth]
+  );
+
+  const exceptions = useMemo(
+    () => getExceptionsForMonth(selectedMonth, baseExceptions),
+    [selectedMonth, baseExceptions, getExceptionsForMonth]
+  );
 
   const displayData = useMemo(() => {
-    let data = exceptions.length > 0 ? exceptions : exceptionData;
+    let data = exceptions;
     if (selectedStore !== '全部门店') {
       data = data.filter(e => e.storeName === selectedStore);
     }
@@ -75,16 +84,16 @@ export default function ExceptionList() {
   }, [exceptions, selectedStore, typeFilter, statusFilter]);
 
   const stats = useMemo(() => {
-    const data = exceptions.length > 0 ? exceptions : exceptionData;
     const filtered = selectedStore === '全部门店' 
-      ? data 
-      : data.filter(e => e.storeName === selectedStore);
+      ? exceptions 
+      : exceptions.filter(e => e.storeName === selectedStore);
     
     return {
       total: filtered.length,
       pending: filtered.filter(e => e.status === 'pending').length,
       verified: filtered.filter(e => e.status === 'verified').length,
       needSupplement: filtered.filter(e => e.status === 'needSupplement').length,
+      cancelled: filtered.filter(e => e.status === 'cancelled').length,
       duplicate: filtered.filter(e => e.exceptionType === 'duplicate').length,
       emptyTooth: filtered.filter(e => e.exceptionType === 'emptyTooth').length,
       noRevisitDate: filtered.filter(e => e.exceptionType === 'noRevisitDate').length,
@@ -116,18 +125,14 @@ export default function ExceptionList() {
   };
 
   const handleStatusChange = (id: string, status: ExceptionStatus) => {
-    if (editNote.trim()) {
-      updateExceptionStatus(id, status, editNote.trim());
-    } else {
-      updateExceptionStatus(id, status);
-    }
+    updateExceptionStatus(selectedMonth, id, status, editNote.trim() || undefined);
     setEditingId(null);
     setEditNote('');
   };
 
   const handleBatchStatusChange = (status: ExceptionStatus) => {
     if (selectedIds.length > 0) {
-      batchUpdateStatus(selectedIds, status);
+      batchUpdateStatus(selectedMonth, selectedIds, status);
       setSelectedIds([]);
     }
   };
@@ -139,7 +144,7 @@ export default function ExceptionList() {
 
   return (
     <div className="p-6 space-y-6 animate-fade-in">
-      <div className="grid grid-cols-4 gap-5">
+      <div className="grid grid-cols-5 gap-5">
         <KpiCard
           title="异常总数"
           value={stats.total}
@@ -178,6 +183,15 @@ export default function ExceptionList() {
           gradientTo="to-primary-700"
           delay={300}
         />
+        <KpiCard
+          title="已作废"
+          value={stats.cancelled}
+          unit="项"
+          icon={XCircle}
+          gradientFrom="from-gray-500"
+          gradientTo="to-gray-700"
+          delay={400}
+        />
       </div>
 
       <div className="grid grid-cols-3 gap-5">
@@ -188,11 +202,13 @@ export default function ExceptionList() {
                 <Filter className="w-4 h-4 text-gray-400" />
                 <span className="text-sm font-medium text-gray-700">异常类型</span>
               </div>
+              <span className="text-xs text-gray-500">{selectedMonth.replace('-', '年')}月数据</span>
             </div>
             <div className="flex gap-2 flex-wrap">
               {typeFilters.map((filter) => {
                 const Icon = filter.icon;
                 const isActive = typeFilter === filter.value;
+                const count = filter.value === 'all' ? stats.total : stats[filter.value as keyof typeof stats];
                 return (
                   <button
                     key={filter.value}
@@ -211,7 +227,7 @@ export default function ExceptionList() {
                       px-1.5 py-0.5 rounded text-xs font-semibold
                       ${isActive ? 'bg-white/20 text-white' : 'bg-white text-gray-500'}
                     `}>
-                      {filter.value === 'all' ? stats.total : stats[filter.value as keyof typeof stats]}
+                      {count}
                     </span>
                   </button>
                 );
@@ -264,7 +280,7 @@ export default function ExceptionList() {
 
             <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
               <table className="w-full">
-                <thead className="bg-gray-50 sticky top-0">
+                <thead className="bg-gray-50 sticky top-0 z-10">
                   <tr>
                     <th className="px-4 py-3 w-12">
                       <button onClick={handleSelectAll}>
@@ -418,6 +434,13 @@ export default function ExceptionList() {
                       </td>
                     </tr>
                   ))}
+                  {displayData.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-12 text-center text-gray-400">
+                        暂无符合条件的异常记录
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

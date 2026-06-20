@@ -3,7 +3,7 @@ import { Users, CircleDashed, CalendarCheck, CheckCircle2, ArrowUpDown, Target }
 import KpiCard from '@/components/common/KpiCard';
 import ProgressBar from '@/components/common/ProgressBar';
 import TrendChart from '@/components/charts/TrendChart';
-import { storeData, monthlyTrend } from '@/data/mockData';
+import { generateStoreDataByMonth, generateMonthlyTrend } from '@/data/mockData';
 import { useAppStore } from '@/store/useStore';
 import { formatPercent, getRateColor, getHeatmapColor } from '@/utils/helpers';
 
@@ -11,26 +11,28 @@ type SortField = 'registeredCount' | 'completedTeeth' | 'revisitRate' | 'confirm
 type SortOrder = 'asc' | 'desc';
 
 export default function StoreProgress() {
-  const { selectedStore } = useAppStore();
+  const { selectedMonth, selectedStore } = useAppStore();
   const [sortField, setSortField] = useState<SortField>('registeredCount');
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
+
+  const storeData = useMemo(() => generateStoreDataByMonth(selectedMonth), [selectedMonth]);
+  const monthlyTrend = useMemo(() => generateMonthlyTrend(selectedMonth), [selectedMonth]);
 
   const totals = useMemo(() => {
     const filtered = selectedStore === '全部门店' 
       ? storeData 
       : storeData.filter(s => s.name === selectedStore);
+    if (filtered.length === 0) {
+      return { registeredCount: 0, completedTeeth: 0, targetCount: 0, avgRevisitRate: 0, avgConfirmRate: 0 };
+    }
     return {
       registeredCount: filtered.reduce((sum, s) => sum + s.registeredCount, 0),
       completedTeeth: filtered.reduce((sum, s) => sum + s.completedTeeth, 0),
       targetCount: filtered.reduce((sum, s) => sum + s.targetCount, 0),
-      avgRevisitRate: filtered.length > 0 
-        ? filtered.reduce((sum, s) => sum + s.revisitRate, 0) / filtered.length 
-        : 0,
-      avgConfirmRate: filtered.length > 0 
-        ? filtered.reduce((sum, s) => sum + s.confirmRate, 0) / filtered.length 
-        : 0,
+      avgRevisitRate: filtered.reduce((sum, s) => sum + s.revisitRate, 0) / filtered.length,
+      avgConfirmRate: filtered.reduce((sum, s) => sum + s.confirmRate, 0) / filtered.length,
     };
-  }, [selectedStore]);
+  }, [storeData, selectedStore]);
 
   const sortedStores = useMemo(() => {
     let filtered = selectedStore === '全部门店' 
@@ -48,7 +50,7 @@ export default function StoreProgress() {
       }
       return sortOrder === 'asc' ? aVal - bVal : bVal - aVal;
     });
-  }, [selectedStore, sortField, sortOrder]);
+  }, [storeData, selectedStore, sortField, sortOrder]);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -59,7 +61,7 @@ export default function StoreProgress() {
     }
   };
 
-  const maxRegistered = Math.max(...storeData.map(s => s.registeredCount));
+  const maxRegistered = Math.max(...storeData.map(s => s.registeredCount), 1);
 
   return (
     <div className="p-6 space-y-6 animate-fade-in">
@@ -116,7 +118,7 @@ export default function StoreProgress() {
             <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
               <h3 className="text-base font-semibold text-gray-900">门店进度明细</h3>
               <div className="text-xs text-gray-500">
-                共 {sortedStores.length} 家门店
+                共 {sortedStores.length} 家门店 · {selectedMonth.replace('-', '年')}月
               </div>
             </div>
             <div className="overflow-x-auto">
